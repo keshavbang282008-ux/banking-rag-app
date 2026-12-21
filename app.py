@@ -65,7 +65,7 @@ if "save_counter" not in st.session_state:
     st.session_state.save_counter = 0
 
 if not st.session_state.history_hydrated and not st.session_state.messages:
-    saved_raw = localS.getItem(STORAGE_KEY, key="get_chat_history")
+    saved_raw = localS.getItem(STORAGE_KEY)
     if saved_raw is not None:
         try:
             parsed = json.loads(saved_raw) if isinstance(saved_raw, str) else saved_raw
@@ -79,11 +79,15 @@ if not st.session_state.history_hydrated and not st.session_state.messages:
 def save_chat_history(messages):
     st.session_state.save_counter += 1
     trimmed = messages[-MAX_SAVED_MESSAGES:]
-    localS.setItem(
-        STORAGE_KEY,
-        json.dumps(trimmed),
-        key=f"save_chat_{st.session_state.save_counter}",
-    )
+    payload = json.dumps(trimmed)
+    try:
+        localS.setItem(
+            STORAGE_KEY,
+            payload,
+            key=f"save_chat_{st.session_state.save_counter}",
+        )
+    except TypeError:
+        localS.setItem(STORAGE_KEY, payload)
 
 
 def pinecone_hybrid_search(query: str, top_k_each: int = 80, final_k: int = 80):
