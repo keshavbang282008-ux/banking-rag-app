@@ -202,8 +202,10 @@ with tab_chat:
         with st.chat_message(msg["role"]):
             st.markdown(msg["content"])
 
-    if user_query := st.chat_input("Ask a question about the banks (e.g., Compare Net Profit)..."):
-        st.session_state.messages.append({"role": "user", "content": user_query})
+# Top-level chat_input stays permanently pinned to the bottom of the screen
+if user_query := st.chat_input("Ask a question about the banks (e.g., Compare Net Profit)..."):
+    st.session_state.messages.append({"role": "user", "content": user_query})
+    with tab_chat:
         with st.chat_message("user"):
             st.markdown(user_query)
 
@@ -214,7 +216,7 @@ with tab_chat:
                 answer = chain.invoke({"context": context, "question": user_query})
             st.markdown(answer)
 
-        st.session_state.messages.append({"role": "assistant", "content": answer})
+    st.session_state.messages.append({"role": "assistant", "content": answer})
 
 with tab_history:
     if not st.session_state.messages:
