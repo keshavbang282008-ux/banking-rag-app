@@ -1,4 +1,5 @@
 ﻿streamlit
+streamlit-local-storage
 requests
 pinecone
 pypdf

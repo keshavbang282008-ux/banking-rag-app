@@ -1,10 +1,12 @@
 import hashlib
+import json
 import os
 import time
 import requests
 import streamlit as st
 from pypdf import PdfReader
 from pinecone import Pinecone
+from streamlit_local_storage import LocalStorage
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
@@ -15,6 +17,8 @@ st.set_page_config(page_title="Indian Banking Annual Report RAG", layout="wide")
 INDEX_NAME = "banking-annual-reports"
 NAMESPACE = "__default__"
 PINECONE_API_VERSION = "2026-07"
+STORAGE_KEY = "banking_rag_chat_history"
+MAX_SAVED_MESSAGES = 50  # Keeps the latest 25 Q&A pairs safely within browser storage limits
 
 
 def get_secret(key: str) -> str:
@@ -50,6 +54,37 @@ host, headers, llm = init_clients()
 SEARCH_URL = f"https://{host}/namespaces/{NAMESPACE}/documents/search"
 UPSERT_URL = f"https://{host}/namespaces/{NAMESPACE}/documents/upsert"
 
+# --- Browser LocalStorage Setup ---
+localS = LocalStorage()
+
+if "messages" not in st.session_state:
+    st.session_state.messages = []
+if "history_hydrated" not in st.session_state:
+    st.session_state.history_hydrated = False
+if "save_counter" not in st.session_state:
+    st.session_state.save_counter = 0
+
+if not st.session_state.history_hydrated and not st.session_state.messages:
+    saved_raw = localS.getItem(STORAGE_KEY, key="get_chat_history")
+    if saved_raw is not None:
+        try:
+            parsed = json.loads(saved_raw) if isinstance(saved_raw, str) else saved_raw
+            if isinstance(parsed, list):
+                st.session_state.messages = parsed
+        except (json.JSONDecodeError, TypeError):
+            pass
+        st.session_state.history_hydrated = True
+
+
+def save_chat_history(messages):
+    st.session_state.save_counter += 1
+    trimmed = messages[-MAX_SAVED_MESSAGES:]
+    localS.setItem(
+        STORAGE_KEY,
+        json.dumps(trimmed),
+        key=f"save_chat_{st.session_state.save_counter}",
+    )
+
 
 def pinecone_hybrid_search(query: str, top_k_each: int = 80, final_k: int = 80):
     """Runs semantic + BM25 search on Pinecone and merges with Reciprocal Rank Fusion."""
@@ -65,7 +100,7 @@ def pinecone_hybrid_search(query: str, top_k_each: int = 80, final_k: int = 80):
     sem_resp.raise_for_status()
     sem_matches = sem_resp.json().get("matches", [])
 
-    # 2. Full-text BM25 search (fallback safely if query has unusual syntax)
+    # 2. Full-text BM25 search
     bm25_matches = []
     try:
         bm25_payload = {
@@ -178,7 +213,7 @@ Question:
 
 chain = PROMPT | llm | StrOutputParser()
 
-# --- Sidebar: Add New Annual Report ---
+# --- Sidebar: Add New Annual Report & Clear History ---
 st.sidebar.header("Add New Annual Report")
 uploaded_pdf = st.sidebar.file_uploader("Upload a bank PDF", type=["pdf"])
 if st.sidebar.button("Add to Knowledge Base", disabled=uploaded_pdf is None):
@@ -189,11 +224,16 @@ if st.sidebar.button("Add to Knowledge Base", disabled=uploaded_pdf is None):
     except Exception as e:
         st.sidebar.error(f"Upload failed: {e}")
 
+st.sidebar.divider()
+st.sidebar.header("Chat History")
+if st.sidebar.button("Clear Chat History", use_container_width=True):
+    st.session_state.messages = []
+    st.session_state.history_hydrated = True
+    save_chat_history([])
+    st.sidebar.success("Chat history cleared.")
+
 # --- Main App ---
 st.title("Indian Banking Annual Report RAG")
-
-if "messages" not in st.session_state:
-    st.session_state.messages = []
 
 tab_chat, tab_history = st.tabs(["💬 Chat", "📜 History"])
 
@@ -202,9 +242,11 @@ with tab_chat:
         with st.chat_message(msg["role"]):
             st.markdown(msg["content"])
 
-# Top-level chat_input stays permanently pinned to the bottom of the screen
+# Top-level chat_input stays pinned to the bottom of the screen
 if user_query := st.chat_input("Ask a question about the banks (e.g., Compare Net Profit)..."):
+    st.session_state.history_hydrated = True
     st.session_state.messages.append({"role": "user", "content": user_query})
+
     with tab_chat:
         with st.chat_message("user"):
             st.markdown(user_query)
@@ -217,6 +259,7 @@ if user_query := st.chat_input("Ask a question about the banks (e.g., Compare Ne
             st.markdown(answer)
 
     st.session_state.messages.append({"role": "assistant", "content": answer})
+    save_chat_history(st.session_state.messages)
 
 with tab_history:
     if not st.session_state.messages:
