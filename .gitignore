@@ -1,0 +1,10 @@
+﻿config1.py
+chroma_db/
+upload_to_pinecone.py
+migrate_to_qdrant.py
+migrate_to_pinecone.py
+*.pdf
+*.ipynb
+.ipynb_checkpoints/
+__pycache__/
+.env

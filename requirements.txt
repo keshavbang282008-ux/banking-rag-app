@@ -1,0 +1,7 @@
+﻿streamlit
+requests
+pinecone
+pypdf
+langchain-core
+langchain-google-genai
+langchain-text-splitters
